@@ -1,0 +1,104 @@
+version: '3.8'
+
+services:
+  spark-master:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: spark-master
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
+    environment:
+      - SPARK_MASTER_MEMORY=${SPARK_MASTER_MEMORY:-2G}
+      - SPARK_MASTER_CORES=${SPARK_MASTER_CORES:-2}
+      - SPARK_LOG_DIR=/opt/spark/logs
+      - SPARK_EVENTLOG_ENABLED=true
+      - SPARK_EVENTLOG_DIR=file:/opt/spark/logs
+    ports:
+      - "7077:7077"
+      - "8080:8080"
+    networks:
+      - spark-net
+    volumes:
+      - spark-data:/opt/spark/work-dir
+      - spark-apps:/opt/spark/apps
+      - spark-logs:/opt/spark/logs
+      - ./notebooks:/opt/spark/work-dir/notebooks
+
+  spark-worker:
+    image: apache/spark:latest
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077"]
+    environment:
+      - SPARK_WORKER_MEMORY=${SPARK_WORKER_MEMORY:-2G}
+      - SPARK_WORKER_CORES=${SPARK_WORKER_CORES:-2}
+      - SPARK_LOG_DIR=/opt/spark/logs
+      - SPARK_EVENTLOG_ENABLED=true
+      - SPARK_EVENTLOG_DIR=file:/opt/spark/logs
+    depends_on:
+      - spark-master
+    deploy:
+      replicas: ${SPARK_WORKER_REPLICAS:-2}
+    ports:
+      - "8081"
+    networks:
+      - spark-net
+    volumes:
+      - spark-data:/opt/spark/work-dir
+      - spark-apps:/opt/spark/apps
+      - spark-logs:/opt/spark/logs
+
+  spark-history-server:
+    image: apache/spark:latest
+    container_name: spark-history-server
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
+    environment:
+      - SPARK_HISTORY_OPTS=-Dspark.history.fs.logDirectory=/opt/spark/logs
+      - SPARK_LOG_DIR=/opt/spark/logs
+      - SPARK_EVENTLOG_ENABLED=true
+      - SPARK_EVENTLOG_DIR=file:/opt/spark/logs
+    ports:
+      - "18080:18080"
+    volumes:
+      - spark-logs:/opt/spark/logs
+      - spark-apps:/opt/spark/apps
+      - spark-data:/opt/spark/work-dir
+
+  jupyter:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jupyter-lab
+    command: [
+      "jupyter", "lab",
+      "--ip=0.0.0.0",
+      "--port=8888",
+      "--no-browser",
+      "--allow-root",
+      "--NotebookApp.token=",
+      "--NotebookApp.password=",
+      "--NotebookApp.disable_check_xsrf=True",
+      "--notebook-dir=/opt/spark/work-dir"
+    ]
+    environment:
+      - JUPYTER_ENABLE_LAB=yes
+      - SPARK_MASTER=spark://spark-master:7077
+      - PYSPARK_SUBMIT_ARGS=--master spark://spark-master:7077 pyspark-shell
+    ports:
+      - "8888:8888"
+      - "4040:4040"
+    networks:
+      - spark-net
+    volumes:
+      - spark-data:/opt/spark/work-dir
+      - spark-apps:/opt/spark/apps
+      - spark-logs:/opt/spark/logs
+      - ./notebooks:/opt/spark/work-dir/notebooks
+    depends_on:
+      - spark-master
+
+volumes:
+  spark-data:
+  spark-apps:
+  spark-logs:
+
+networks:
+  spark-net:

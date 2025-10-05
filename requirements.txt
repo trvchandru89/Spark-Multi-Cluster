@@ -1,0 +1,9 @@
+pyspark
+notebook
+pandas
+numpy
+matplotlib
+seaborn
+scipy
+scikit-learn
+pyarrow
